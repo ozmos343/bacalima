@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bacalima"
+version = "0.1.0"
+description = "gibberish dictation: phoneme recognizer + nearest-word lexicon decoder, no language model forcing sense"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+audio = ["onnxruntime"]
+
+[project.scripts]
+bacalima = "bacalima.cli:main"
+
+[tool.setuptools]
+packages = ["bacalima"]
