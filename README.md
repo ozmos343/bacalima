@@ -43,3 +43,18 @@ python3 -m bacalima transcribe gibberish.wav --match
 spec + working slice. not yet: real-voice tuning (oz gibberish),
 frequency prior, lattice scoring, italian lexicon, la.toys toy,
 rhyming-notebook skeleton import. see SPEC.md sequencing.
+
+## discord (2026-12-16)
+
+`#bacalima` in the lab on casuconsulto.click: drop a voice message,
+get spelling + ipa + nearest + tiling back. rest-only poller
+(`bacalima/discord_bot.py`, 20s poll, no gateway/intents) running as
+a vm systemd service (`deploy/bacalima-discord.service`, install with
+`deploy/install-discord.sh` — re-run after vm replacement; /etc is
+ephemeral, the unit in this repo is canonical). engine stays on the
+vm: the ec2 box has 909MB ram total and the model alone is 356MB.
+language dial: caption `en`/`de` on an audio upload, or 🇺🇸/🇩🇪
+reaction; default is all languages (code-switch poem mode).
+posting in the channel is asking for the transcription; nothing
+outside it is read. reply latency is tiling-bound (~90s for a
+21-phoneme stream on the contended vm) until the trie-beam decoder.

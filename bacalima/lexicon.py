@@ -228,6 +228,7 @@ class Lexicon:
         """
         stream = tuple(stream)
         n = len(stream)
+        span_cache = {}  # repeated syllables tile once (mumble flow repeats)
         # state: position -> {last_lang: (cost, backpointer)}
         # backpointer: (prev_pos, prev_lang, item)
         states = [dict() for _ in range(n + 1)]
@@ -241,8 +242,11 @@ class Lexicon:
                     break
                 span = stream[pos:end]
                 options = []
-                for cand in self.nearest(span, lang_weights=lang_weights,
-                                         max_len_diff=1, per_lang_k=3):
+                if span not in span_cache:
+                    span_cache[span] = self.nearest(
+                        span, lang_weights=lang_weights,
+                        max_len_diff=1, per_lang_k=3)
+                for cand in span_cache[span]:
                     options.append((cand["cost"] + word_penalty,
                                     cand["word"], cand["lang"], cand["ipa"]))
                 options.append((invented_per_phoneme * span_len + word_penalty,

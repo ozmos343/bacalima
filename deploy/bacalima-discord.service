@@ -1,0 +1,25 @@
+[Unit]
+Description=bacalima discord poller — voice message in #bacalima, sounds out
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/bacalima
+ExecStart=/home/hatch/workspace/.venv-transcribe/bin/python -m bacalima.discord_bot
+EnvironmentFile=/home/hatch/workspace/casu-discord-admin/.secrets/discord-admin.env
+Environment=HOME=/home/hatch
+Environment=https_proxy=http://hatch-egress-proxy:3128
+Environment=http_proxy=http://hatch-egress-proxy:3128
+Environment=BACALIMA_CHANNEL_ID=1582911912558067887
+Environment=BACALIMA_STATE=/home/hatch/workspace/bacalima/state/discord-state.json
+Environment=BACALIMA_DB=/home/hatch/workspace/ipa-repo/repo.db
+Environment=BACALIMA_POLL_SECS=20
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=15
+KillMode=control-group
+MemoryMax=3G
+
+[Install]
+WantedBy=default.target
