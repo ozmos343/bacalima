@@ -46,15 +46,31 @@ rhyming-notebook skeleton import. see SPEC.md sequencing.
 
 ## discord (2026-12-16)
 
-`#bacalima` in the lab on casuconsulto.click: drop a voice message,
-get spelling + ipa + nearest + tiling back. rest-only poller
-(`bacalima/discord_bot.py`, 20s poll, no gateway/intents) running as
-a vm systemd service (`deploy/bacalima-discord.service`, install with
+`#bacalima` in the lab on casuconsulto.click, and **mu** does it:
+mu hears voice messages (message-content intent + gateway — the
+tacitus admin bot has neither, and rest reads of other people's
+voice messages return attachments stripped, which is how v1
+silently heard nothing but itself), enqueues the attachment url in
+gigglebitch-api on the box, the vm poller claims the job, runs the
+engine, and replies as mu through the api's channel-locked relay
+(`POST /bacalima/reply`, service-token auth, rate-capped). mu's
+token never leaves the box; the vm holds only a service token that
+can post in one channel. engine stays on the vm: the box has 909MB
+ram total and the model alone is 356MB.
+
+poller: `bacalima/discord_bot.py`, vm systemd service
+(`deploy/bacalima-discord.service`, install with
 `deploy/install-discord.sh` — re-run after vm replacement; /etc is
-ephemeral, the unit in this repo is canonical). engine stays on the
-vm: the ec2 box has 909MB ram total and the model alone is 356MB.
-language dial: caption `en`/`de` on an audio upload, or 🇺🇸/🇩🇪
-reaction; default is all languages (code-switch poem mode).
-posting in the channel is asking for the transcription; nothing
-outside it is read. reply latency is tiling-bound (~90s for a
-21-phoneme stream on the contended vm) until the trie-beam decoder.
+ephemeral, the unit in this repo is canonical). relay + queue:
+`bacalima_relay.py` in gigglebitch-api; enqueue hook in
+gigglebitch-bot `bot.py` (helpers above the `@bot.event` decorator,
+never between it and `on_message`).
+
+language dial: caption `en`/`de` on an audio upload; default is all
+languages (code-switch poem mode). posting in the channel is asking
+for the transcription; nothing outside it is read, and clown
+learning does not capture there. reply latency is tiling-bound
+(~2min for a 21-phoneme stream on the contended vm) until the
+trie-beam decoder. long-term shape: mu-native handler calling a
+bacalima api directly, once the distilled student model proves out
+on gibberish and the engine can live on the box.

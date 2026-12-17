@@ -8,7 +8,10 @@ posting a voice message in the channel is asking for the transcription;
 nothing outside the channel is ever read.
 
 env:
-  DISCORD_BOT_TOKEN     bot token (systemd EnvironmentFile, never in repo)
+  DISCORD_BOT_TOKEN     tacitus token, read-only here: poll the channel
+  BACALIMA_RELAY_URL    mu relay base (default https://api.casuconsulto.click);
+                        replies post as mu via gigglebitch-api, channel-locked
+  BACALIMA_SERVICE_TOKEN  relay bearer (systemd EnvironmentFile, never in repo)
   BACALIMA_CHANNEL_ID   channel to watch (default: #bacalima in the lab)
   BACALIMA_STATE        state json path (seen ids, counters)
   BACALIMA_DB           ipa-repo repo.db path
@@ -77,6 +80,50 @@ class Discord:
             "allowed_mentions": {"parse": []}})
 
 
+class Relay:
+    """post replies as mu through gigglebitch-api; mu's token stays on
+    the box, this side only holds a channel-locked service token."""
+
+    def __init__(self, base_url, service_token):
+        self.base_url = base_url.rstrip("/")
+        self.service_token = service_token
+
+    def _call(self, method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            self.base_url + path, data=data, method=method,
+            headers={"Authorization": f"Bearer {self.service_token}",
+                     "Content-Type": "application/json",
+                     "User-Agent": "bacalima (casuconsulto.click)"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read())
+
+    def next_job(self):
+        return self._call("GET", "/bacalima/jobs/next").get("job")
+
+    def ack_job(self, message_id):
+        return self._call("POST", "/bacalima/jobs/ack",
+                          {"message_id": message_id})
+
+    def reply(self, channel_id, message_id, content):
+        data = json.dumps({"content": content,
+                           "message_id": message_id}).encode()
+        last = None
+        for attempt in range(4):
+            req = urllib.request.Request(
+                self.base_url + "/bacalima/reply", data=data, method="POST",
+                headers={"Authorization": f"Bearer {self.service_token}",
+                         "Content-Type": "application/json",
+                         "User-Agent": "bacalima (casuconsulto.click)"})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    return json.loads(resp.read())
+            except Exception as e:
+                last = e
+                time.sleep(1 + attempt * 2)
+        raise last
+
+
 def audio_attachment(message):
     """the voice/audio attachment on a message, or None."""
     for att in message.get("attachments") or []:
@@ -128,8 +175,9 @@ def format_reply(result, lang_label):
 
 class Poller:
     def __init__(self, discord, channel_id, state_path, lexicon,
-                 transcribe_fn=None):
+                 transcribe_fn=None, poster=None):
         self.discord = discord
+        self.poster = poster or discord  # replies go through poster (mu relay)
         self.channel_id = channel_id
         self.state_path = Path(state_path)
         self.lexicon = lexicon
@@ -180,45 +228,53 @@ class Poller:
         if dry_run:
             log("dry-run reply:\n" + text)
         else:
-            self.discord.reply(self.channel_id, message["id"], text)
+            self.poster.reply(self.channel_id, message["id"], text)
         return text
 
     def poll_once(self, dry_run=False):
-        messages = self.discord.messages(self.channel_id)
-        fresh = []
-        for message in reversed(messages or []):  # oldest first
-            if message["id"] in self.state["seen"]:
-                continue
-            att = audio_attachment(message)
-            if att:
-                fresh.append((message, att))
-        for message, att in fresh:
-            # mark seen before processing: a crash loses one message
-            # rather than replying twice. logged either way.
-            self.state["seen"].append(message["id"])
-            self.save_state()
-            log("voice message", message["id"], "from",
-                (message.get("author") or {}).get("username"))
-            try:
-                self.process(message, att, dry_run=dry_run)
-                self.state["processed"] += 1
-                self.state["last_error"] = None
-                log("replied to", message["id"])
-            except Exception as e:
-                self.state["last_error"] = f"{type(e).__name__}: {e}"
-                log("failed on", message["id"], self.state["last_error"])
-                if not dry_run:
-                    try:
-                        self.discord.reply(
-                            self.channel_id, message["id"],
-                            "couldn't hear that one. the ears are new, "
-                            "try again?")
-                    except Exception:
-                        pass
-            self.save_state()
-        self.state["last_error"] = None
-        self.save_state()  # heartbeat: last_poll proves the loop is alive
-        return len(fresh)
+        """claim one queued job (mu enqueued it), process, ack.
+
+        mu is the ears: it has the message-content intent and a
+        gateway. tacitus rest reads of other people's voice messages
+        return attachments stripped, which is how v1 silently never
+        heard anything but itself.
+        """
+        job = self.poster.next_job()
+        if not job:
+            self.state["last_error"] = None
+            self.save_state()  # heartbeat
+            return 0
+        message = {"id": job["message_id"],
+                   "content": job.get("content", ""),
+                   "author": {"username": job.get("author_name", "?")}}
+        att = {"url": job["attachment_url"],
+               "filename": job.get("filename", "voice-message.ogg")}
+        if message["id"] in self.state["seen"]:
+            self.poster.ack_job(message["id"])  # duplicate claim, drop
+            return 0
+        self.state["seen"].append(message["id"])
+        self.save_state()
+        log("voice message", message["id"], "from",
+            message["author"]["username"])
+        try:
+            self.process(message, att, dry_run=dry_run)
+            self.state["processed"] += 1
+            self.state["last_error"] = None
+            log("replied to", message["id"])
+        except Exception as e:
+            self.state["last_error"] = f"{type(e).__name__}: {e}"
+            log("failed on", message["id"], self.state["last_error"])
+            if not dry_run:
+                try:
+                    self.poster.reply(
+                        self.channel_id, message["id"],
+                        "couldn't hear that one. the ears are new, "
+                        "try again?")
+                except Exception:
+                    pass
+        self.poster.ack_job(message["id"])
+        self.save_state()
+        return 1
 
 
 def main(argv=None):
@@ -229,9 +285,9 @@ def main(argv=None):
                         help="print replies instead of posting")
     args = parser.parse_args(argv)
 
-    token = os.environ.get("DISCORD_BOT_TOKEN")
-    if not token:
-        print("DISCORD_BOT_TOKEN not set", file=sys.stderr)
+    token = os.environ.get("DISCORD_BOT_TOKEN", "")  # legacy read path
+    if not os.environ.get("BACALIMA_SERVICE_TOKEN"):
+        print("BACALIMA_SERVICE_TOKEN not set", file=sys.stderr)
         return 2
     channel_id = os.environ.get("BACALIMA_CHANNEL_ID", DEFAULT_CHANNEL)
     state_path = os.environ.get(
@@ -245,7 +301,13 @@ def main(argv=None):
     log("loading lexicon…")
     lexicon = Lexicon.from_repo_db(db)
     log(f"lexicon ready: {len(lexicon)} words; watching {channel_id}")
-    poller = Poller(Discord(token), channel_id, state_path, lexicon)
+    relay_url = os.environ.get("BACALIMA_RELAY_URL",
+                               "https://api.casuconsulto.click")
+    service_token = os.environ.get("BACALIMA_SERVICE_TOKEN")
+    poster = Relay(relay_url, service_token)
+    log(f"mu hears + posts via relay {relay_url}; engine here")
+    poller = Poller(Discord(token), channel_id, state_path, lexicon,
+                    poster=poster)
 
     if args.once:
         n = poller.poll_once(dry_run=args.dry_run)

@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=/home/hatch/workspace/bacalima
 ExecStart=/home/hatch/workspace/.venv-transcribe/bin/python -m bacalima.discord_bot
-EnvironmentFile=/home/hatch/workspace/casu-discord-admin/.secrets/discord-admin.env
+EnvironmentFile=/home/hatch/workspace/casu-discord-admin/.secrets/bacalima-relay.env
 Environment=HOME=/home/hatch
 Environment=https_proxy=http://hatch-egress-proxy:3128
 Environment=http_proxy=http://hatch-egress-proxy:3128
