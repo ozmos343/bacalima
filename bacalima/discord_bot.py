@@ -135,15 +135,17 @@ def audio_attachment(message):
 
 
 def lang_weights_for(message):
-    """language dial: caption word or flag reaction; default all languages."""
+    """language dial: caption word or flag reaction; default english
+    (oz, 2026-12-17: german out of the tiling for now; caption "all"
+    or "de" still asks for it explicitly)."""
     content = (message.get("content") or "").lower()
     reactions = {r.get("emoji", {}).get("name")
                  for r in message.get("reactions") or []}
     if "🇩🇪" in reactions or content.strip() in ("de", "german", "deutsch"):
         return {"de": 0.0}, "de"
-    if "🇺🇸" in reactions or content.strip() in ("en", "english"):
-        return {"en": 0.0}, "en"
-    return None, "all"
+    if content.strip() in ("all", "alle"):
+        return None, "all"
+    return {"en": 0.0}, "en"
 
 
 def format_reply(result, lang_label):
@@ -155,14 +157,14 @@ def format_reply(result, lang_label):
         tiling = seg.get("tiling") or {}
         words = tiling.get("words") or []
         if words:
-            rendered = " ".join(
-                w["spelling"] + (f"[{w['lang']}]" if w.get("lang") else "")
-                for w in words)
+            # no [lang] notation (oz, 2026-12-17): when more languages
+            # join, words just come out as themselves.
+            rendered = " ".join(w["spelling"] for w in words)
             lines.append(f"tiling: {rendered}")
         nearest = seg.get("nearest") or []
         if nearest:
             lines.append("nearest: " + " · ".join(
-                f"{r['word']}[{r['lang']}] {r['cost']:.2f}" for r in nearest))
+                f"{r['word']} {r['cost']:.2f}" for r in nearest))
     dur = result.get("duration_ms", 0) / 1000
     lines.append(f"-# bacalima · {dur:.1f}s · lang {lang_label} · "
                  "sounds, not sense")

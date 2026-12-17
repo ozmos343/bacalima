@@ -31,13 +31,14 @@ class DiscordBot(unittest.TestCase):
 
 
     def test_lang_dial(self):
-        assert lang_weights_for({}) == (None, "all")
+        assert lang_weights_for({}) == ({"en": 0.0}, "en")
+        assert lang_weights_for({"content": "all"}) == (None, "all")
         assert lang_weights_for({"content": "de"}) == ({"de": 0.0}, "de")
         assert lang_weights_for({"content": "english"}) == ({"en": 0.0}, "en")
         assert lang_weights_for({"reactions": [
             {"emoji": {"name": "🇩🇪"}}]}) == ({"de": 0.0}, "de")
         # a caption that is not a dial word stays code-switch mode
-        assert lang_weights_for({"content": "check this out"}) == (None, "all")
+        assert lang_weights_for({"content": "check this out"}) == ({"en": 0.0}, "en")
 
 
     def test_format_reply(self):
@@ -54,8 +55,8 @@ class DiscordBot(unittest.TestCase):
         }
         text = format_reply(result, "all")
         assert text.startswith("**bakahleemuh sheeand**")
-        assert "tiling: bike[en] osley" in text
-        assert "michaelina[en] 1.07" in text
+        assert "tiling: bike osley" in text
+        assert "michaelina 1.07" in text
         assert "3.4s" in text and len(text) <= 1900
 
 
